@@ -29,7 +29,7 @@ def create_linux_offline_bundle():
     print("[2/4] Copying installer scripts...")
     pkg_linux = bundle_dir / "packaging" / "linux"
     pkg_linux.mkdir(parents=True, exist_ok=True)
-    shutil.copy("packaging/linux/install.sh", bundle_dir / "install.sh")
+    shutil.copy("packaging/linux/linux_install.sh", bundle_dir / "install.sh")
     shutil.copy("packaging/linux/uninstall.sh", bundle_dir / "uninstall.sh")
     shutil.copy("packaging/linux/morphix.desktop", bundle_dir / "morphix.desktop")
 

@@ -6,14 +6,20 @@ Attaches the custom aesthetic icons to each executable:
 - Update.exe (update.ico)
 """
 
+import shutil
 import sys
 import subprocess
 from pathlib import Path
 
-CSC_PATH = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
-if not CSC_PATH.exists():
-    # Fallback to Framework 32-bit if 64-bit not found
-    CSC_PATH = Path(r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe")
+CSC_CANDIDATES = [
+    Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
+    Path(r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"),
+]
+CSC_PATH = next((p for p in CSC_CANDIDATES if p.exists()), None)
+if CSC_PATH is None:
+    which_csc = shutil.which("csc")
+    if which_csc:
+        CSC_PATH = Path(which_csc)
 
 SRC_DIR = Path("packaging/windows/src")
 ICONS_DIR = Path("packaging/icons")

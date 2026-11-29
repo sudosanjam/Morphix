@@ -1,5 +1,6 @@
 ; Morphix Inno Setup Installer Script
-; Produces: Morphix-Setup.exe
+; Produces: Morphix-Setup.exe (PyInstaller standalone binary distribution)
+; Note: For git-clone users, use Setup.exe or packaging/windows/scripts/windows_install.bat instead.
 
 #define MyAppName "Morphix"
 #define MyAppVersion "1.0.0"

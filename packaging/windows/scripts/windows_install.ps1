@@ -120,8 +120,8 @@ if (-not (Test-Path $VenvPython)) {
 # -----------------------------------------------------------------------------
 Write-Host ""
 Write-Host "[3/5] Installing Morphix dependencies from requirements.txt..." -ForegroundColor Yellow
-Write-Host "  Upgrading pip..." -ForegroundColor DarkGray
-& $VenvPython -m pip install --upgrade pip --disable-pip-version-check --quiet
+Write-Host "  Ensuring compatible pip..." -ForegroundColor DarkGray
+& $VenvPython -m pip install "pip>=23.0,<25" --disable-pip-version-check --quiet
 
 $RequirementsFile = Join-Path $ProjectRoot "requirements.txt"
 if (Test-Path $RequirementsFile) {

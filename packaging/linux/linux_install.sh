@@ -105,8 +105,8 @@ fi
 # -----------------------------------------------------------------------------
 echo ""
 echo -e "\033[1;33m[4/5] Installing Morphix dependencies from requirements.txt...\033[0m"
-echo "  Upgrading pip..."
-"${VENV_DIR}/bin/pip" install --upgrade pip --quiet --disable-pip-version-check
+echo "  Ensuring compatible pip..."
+"${VENV_DIR}/bin/pip" install "pip>=23.0,<25" --quiet --disable-pip-version-check
 
 echo "  Installing packages (FastAPI, Uvicorn, Pillow, FFmpeg tools, OpenPyXL, ReportLab)..."
 "${VENV_DIR}/bin/pip" install -r "${SCRIPT_DIR}/requirements.txt" --disable-pip-version-check

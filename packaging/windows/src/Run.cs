@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Threading;
+using System.Net;
 using System.Net.Sockets;
 
 namespace Morphix
@@ -60,15 +61,29 @@ namespace Morphix
                 }
             }
 
-            if (IsPortListening("127.0.0.1", 7474))
+            int port = 7474;
+            if (IsPortListening("127.0.0.1", port))
             {
-                Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine("  • Morphix is already running on http://127.0.0.1:7474");
-                Console.WriteLine("  • Opening web interface in your default browser...\n");
-                Console.ResetColor();
-                OpenBrowser("http://127.0.0.1:7474");
-                Thread.Sleep(1500);
-                return 0;
+                if (IsMorphixRunning("127.0.0.1", port))
+                {
+                    Console.ForegroundColor = ConsoleColor.Green;
+                    Console.WriteLine("  • Morphix is already running on http://127.0.0.1:" + port);
+                    Console.WriteLine("  • Opening web interface in your default browser...\n");
+                    Console.ResetColor();
+                    OpenBrowser("http://127.0.0.1:" + port);
+                    Thread.Sleep(1500);
+                    return 0;
+                }
+                else
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("  [ERROR] Port " + port + " is already in use by another application.");
+                    Console.WriteLine("  Please free port " + port + " or change server_port in settings.");
+                    Console.ResetColor();
+                    Console.WriteLine("Press any key to exit...");
+                    Console.ReadKey();
+                    return 1;
+                }
             }
 
             Console.ForegroundColor = ConsoleColor.Cyan;
@@ -125,6 +140,21 @@ namespace Morphix
             }
 
             return 0;
+        }
+
+        static bool IsMorphixRunning(string host, int port)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create("http://" + host + ":" + port + "/api/health");
+                req.Timeout = 1000;
+                req.Method = "GET";
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    return resp.StatusCode == HttpStatusCode.OK;
+                }
+            }
+            catch { return false; }
         }
 
         static bool IsPortListening(string host, int port)

@@ -62,8 +62,8 @@ namespace Morphix
             if (File.Exists(reqFile))
             {
                 Console.ForegroundColor = ConsoleColor.DarkGray;
-                Console.WriteLine("  Upgrading pip package manager...");
-                RunCommand(venvPython, "-m pip install --upgrade pip", appDir);
+                Console.WriteLine("  Ensuring compatible pip package manager...");
+                RunCommand(venvPython, "-m pip install \"pip>=23.0,<25\" --quiet", appDir);
 
                 Console.WriteLine("  Installing Morphix requirements (FastAPI, PyPDFium2, Pillow, etc.)...");
                 Console.ResetColor();

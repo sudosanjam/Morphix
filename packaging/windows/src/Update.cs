@@ -18,25 +18,40 @@ namespace Morphix
 
             // Step 1: Git Status & Pull
             PrintStep(1, "Fetching latest updates from Git repository...");
-            int gitExit = RunInteractive("git", "pull origin main", appDir);
-            if (gitExit != 0)
+            if (!Directory.Exists(Path.Combine(appDir, ".git")))
             {
-                // Fallback attempt plain git pull
-                Console.ForegroundColor = ConsoleColor.Yellow;
-                Console.WriteLine("  Attempting fallback 'git pull'...");
+                Console.ForegroundColor = ConsoleColor.DarkYellow;
+                Console.WriteLine("  Notice: Not a git repository. Skipping source pull.");
                 Console.ResetColor();
-                gitExit = RunInteractive("git", "pull", appDir);
             }
-
-            if (gitExit == 0)
+            else if (RunSilent("git", "--version", appDir) != 0)
             {
-                PrintSuccess("Codebase updated to latest commit.");
+                Console.ForegroundColor = ConsoleColor.DarkYellow;
+                Console.WriteLine("  Notice: git not found on PATH. Skipping source pull.");
+                Console.ResetColor();
             }
             else
             {
-                Console.ForegroundColor = ConsoleColor.DarkYellow;
-                Console.WriteLine("  Notice: Git pull returned code " + gitExit + ". (Are you connected to the internet?)");
-                Console.ResetColor();
+                int gitExit = RunInteractive("git", "pull origin main", appDir);
+                if (gitExit != 0)
+                {
+                    // Fallback attempt plain git pull
+                    Console.ForegroundColor = ConsoleColor.Yellow;
+                    Console.WriteLine("  Attempting fallback 'git pull'...");
+                    Console.ResetColor();
+                    gitExit = RunInteractive("git", "pull", appDir);
+                }
+
+                if (gitExit == 0)
+                {
+                    PrintSuccess("Codebase updated to latest commit.");
+                }
+                else
+                {
+                    Console.ForegroundColor = ConsoleColor.DarkYellow;
+                    Console.WriteLine("  Notice: Git pull returned code " + gitExit + ". (Are you connected to the internet?)");
+                    Console.ResetColor();
+                }
             }
 
             // Step 2: Python environment check & dependency sync

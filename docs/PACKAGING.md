@@ -1,60 +1,67 @@
-# Morphix Packaging & Distribution Guide
+# Morphix Packaging & Installation Guide
 
-Morphix is designed for offline desktop deployment on **Windows 10/11** and **Linux** without requiring users to configure developer environments or virtual environments manually.
-
----
-
-## 1. Windows Packaging
-
-Windows builds can be packaged into two formats:
-1. **One-Click Installer:** `Morphix-Setup.exe` (using PyInstaller + Inno Setup)
-2. **Portable Distribution:** `Morphix-v1.0.0-windows-x64.zip` with `run_morphix.bat` and `morphix.bat`.
-
-### Building the Windows Package:
-Run the build script:
-```powershell
-python packaging/windows/build_windows_installer.py
-```
-Or double-click `packaging\windows\build_windows_installer.bat`.
-
-### Build Pipeline Stages:
-1. **PyInstaller:** Packages the Python runtime, all libraries, and bundled FFmpeg binaries into `dist/Morphix/`.
-2. **Asset Bundling:** Automatically includes `app/web/` (HTML, CSS, JS) and required metadata.
-3. **Inno Setup:** If Inno Setup 6 (`ISCC.exe`) is installed, compiles `dist/Morphix-Setup.exe`.
-4. **Portable Zip:** Generates `dist/Morphix-v1.0.0-windows-x64.zip`.
-
-### Installer Specifications:
-- Per-user installation (`PrivilegesRequired=lowest`).
-- Adds Morphix to the User `PATH` environment variable so `morphix` can be run in PowerShell or CMD.
-- Creates Start Menu shortcut and optional Desktop icon.
-- Uninstaller preserves user conversion history and presets unless explicitly selected.
+Morphix is a 100% offline, local-only file conversion suite. This document describes the canonical installation, launch, update, and build workflows for Windows and Linux.
 
 ---
 
-## 2. Linux Packaging
+## Windows
 
-Linux distribution is handled via:
-1. **One-Command Installer:** `install.sh`
-2. **Offline Bundle:** `morphix-v1.0.0-linux-offline.tar.gz`
+Morphix supports two distinct Windows distribution paths:
 
-### Creating the Offline Linux Bundle:
-```bash
-python packaging/linux/create_offline_bundle.py
-```
-Produces `dist/morphix-v1.0.0-linux-offline.tar.gz`.
+### 1. Git-Clone / Source Distribution (Recommended for quick local setup)
+- **Install:** Double-click `Setup.exe` (or run `packaging/windows/scripts/windows_install.bat`).
+  - Detects Python 3.10+, creates an isolated `.venv`, installs pinned `pip` and `requirements.txt`, and creates a Desktop shortcut.
+- **Launch:** Double-click `Morphix.exe` (or `packaging/windows/scripts/run_morphix.bat`).
+  - Checks if Morphix is already listening on `127.0.0.1:7474` via `/api/health`. If another application occupies the port, it reports a clear error.
+- **Update:** Double-click `Update.exe` (or `packaging/windows/scripts/update.bat`).
+  - Pulls latest changes if `.git` and `git` are present, then syncs `requirements.txt`. Works gracefully without git on ZIP downloads.
+- **Uninstall:** Delete the repository folder. User data (config/history/presets) in `%APPDATA%\Morphix` is preserved unless explicitly deleted.
 
-### Installing on Linux:
-```bash
-tar -xzf morphix-v1.0.0-linux-offline.tar.gz
-cd morphix
-chmod +x install.sh
-./install.sh
-```
+### 2. Standalone Binary Installer (End-User Release)
+- **Install:** Run `Morphix-Setup.exe` (built with PyInstaller + Inno Setup).
+  - Installs per-user to `%LOCALAPPDATA%\Programs\Morphix` without requiring administrator privileges.
+- **Launch:** Use the Start Menu or Desktop shortcut (`morphix.exe`).
+- **Uninstall:** Use Windows *Add or Remove Programs*.
 
-### Installation Details:
-- Isolated per-user installation in `~/.local/share/morphix`.
-- CLI launcher registered in `~/.local/bin/morphix`.
-- Desktop entry registered in `~/.local/share/applications/morphix.desktop`.
-- Icon installed in `~/.local/share/icons/hicolor/scalable/apps/morphix.svg`.
-- No root / `sudo` privileges required.
-- Safe uninstallation script provided: `uninstall.sh`.
+### Building Windows Artifacts (Maintainers)
+- **Rebuild C# Wrappers (`Setup.exe`, `Morphix.exe`, `Update.exe`):**
+  ```powershell
+  python packaging/windows/build_executables.py
+  ```
+  Requires .NET Framework 4.0 `csc.exe`.
+- **Build PyInstaller + Inno Setup Installer (`dist/Morphix-Setup.exe`):**
+  ```powershell
+  python packaging/windows/build_windows_installer.py
+  ```
+
+---
+
+## Linux
+
+### 1. Git-Clone / In-Place Setup (Canonical)
+- **Install:**
+  ```bash
+  chmod +x packaging/linux/linux_install.sh
+  ./packaging/linux/linux_install.sh
+  ```
+  Creates `.venv` in the repository root, registers `~/.local/bin/morphix`, and creates `~/.local/share/applications/morphix.desktop`. No `sudo` required.
+- **Launch:** Run `morphix serve` (or `./packaging/linux/run_morphix.sh`).
+- **Uninstall:**
+  ```bash
+  ./packaging/linux/uninstall.sh
+  ```
+  Removes `~/.local/bin/morphix`, desktop entry, and prompts before removing `.venv` or `~/.config/morphix`.
+
+### 2. Offline Tarball Bundle
+- **Build Bundle (on Linux):**
+  ```bash
+  python3 packaging/linux/create_offline_bundle.py
+  ```
+  Produces `dist/morphix-v1.0.0-linux-offline.tar.gz`.
+- **Install from Bundle:**
+  ```bash
+  tar -xzf morphix-v1.0.0-linux-offline.tar.gz
+  cd morphix
+  chmod +x install.sh
+  ./install.sh
+  ```

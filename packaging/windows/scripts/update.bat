@@ -7,11 +7,18 @@ echo             Morphix One-Click Repository Updater
 echo =============================================================
 echo.
 
-echo [*] Pulling latest updates from GitHub...
-git pull origin main
+where git >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [*] Fallback pull...
-    git pull
+    echo [!] git not found on PATH. Skipping source pull.
+) else if not exist ".git" (
+    echo [!] Not a git repository. Skipping source pull.
+) else (
+    echo [*] Pulling latest updates from GitHub...
+    git pull origin main
+    if %errorlevel% neq 0 (
+        echo [*] Fallback pull...
+        git pull
+    )
 )
 
 if exist ".venv\Scripts\python.exe" (

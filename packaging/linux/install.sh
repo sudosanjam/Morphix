@@ -70,10 +70,10 @@ fi
 
 # 6. Create CLI launcher script
 echo "[INFO] Creating 'morphix' CLI executable in ${BIN_DIR}/morphix..."
-cat << 'EOF' > "${BIN_DIR}/morphix"
+cat << EOF > "${BIN_DIR}/morphix"
 #!/usr/bin/env bash
-INSTALL_DIR="${HOME}/.local/share/morphix"
-exec "${INSTALL_DIR}/venv/bin/python" -m app.cli.main "$@"
+INSTALL_DIR="${INSTALL_DIR}"
+exec "\${INSTALL_DIR}/venv/bin/python" -m app.cli.main "\$@"
 EOF
 chmod +x "${BIN_DIR}/morphix"
 
