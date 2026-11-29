@@ -298,7 +298,7 @@ async function loadImageFile(file) {
 
     loadedImage = {
       file: file,
-      path: uploadRes.path,
+      file_id: uploadRes.file_id,
       url: URL.createObjectURL(file),
       meta: meta
     };
@@ -359,7 +359,7 @@ async function processImage() {
 
   try {
     const job = await api.convert({
-      source_path: loadedImage.path,
+      source_file_id: loadedImage.file_id,
       target_format: targetFmt,
       settings: settings,
       overwrite_policy: "rename"
@@ -389,7 +389,7 @@ async function processImage() {
       downloadLink.download = `${loadedImage.file.name.split('.')[0]}_converted.${targetFmt}`;
 
       folderBtn.onclick = () => {
-        api.openFolder(finishedJob.target_path);
+        api.openFolder(finishedJob.id);
       };
     }
   } catch (err) {
@@ -408,7 +408,7 @@ async function handleMultiImagePdf(files) {
     const paths = [];
     for (const file of files) {
       const uploadRes = await api.uploadFile(file);
-      paths.push(uploadRes.path);
+      paths.push(uploadRes.file_id);
     }
 
     showToast(`Assembling multi-page PDF from ${paths.length} images...`, "info", 3000);

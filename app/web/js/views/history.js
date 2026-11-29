@@ -3,7 +3,7 @@
  */
 
 import { api } from "../api.js";
-import { ICONS, showToast, formatBytes } from "../ui.js";
+import { ICONS, showToast, formatBytes, escapeHtml } from "../ui.js";
 
 export function initHistoryView() {
   const container = document.getElementById("view-history");
@@ -65,12 +65,24 @@ function setupListeners(container) {
   const clearBtn = container.querySelector("#hist-btn-clear");
 
   refreshBtn.addEventListener("click", loadHistoryData);
+  let confirmClear = false;
+  let confirmTimer = null;
   clearBtn.addEventListener("click", async () => {
-    if (confirm("Are you sure you want to clear your local conversion history?")) {
-      await api.clearHistory();
-      showToast("Conversion history cleared.", "info");
-      loadHistoryData();
+    if (!confirmClear) {
+      confirmClear = true;
+      clearBtn.textContent = "Sure? Click again";
+      confirmTimer = setTimeout(() => {
+        confirmClear = false;
+        clearBtn.innerHTML = `<span style="width: 13px; height: 13px;">${ICONS.trash}</span> Clear History`;
+      }, 4000);
+      return;
     }
+    clearTimeout(confirmTimer);
+    confirmClear = false;
+    clearBtn.innerHTML = `<span style="width: 13px; height: 13px;">${ICONS.trash}</span> Clear History`;
+    await api.clearHistory();
+    showToast("Conversion history cleared.", "info");
+    loadHistoryData();
   });
 
   loadHistoryData();
@@ -96,7 +108,8 @@ export async function loadHistoryData() {
     tbody.innerHTML = "";
     entries.forEach(item => {
       const tr = document.createElement("tr");
-      const srcName = item.source_path.split(/[\\/]/).pop();
+      const srcName = item.source_name ?? item.source_path?.split(/[\\/]/).pop() ?? "--";
+      const targetName = item.target_name ?? item.target_path;
       const statusBadge = item.status === "completed"
         ? `<span class="badge badge-success">Completed</span>`
         : `<span class="badge badge-danger">Failed</span>`;
@@ -105,9 +118,9 @@ export async function loadHistoryData() {
       const sizeStr = item.output_size_bytes ? formatBytes(item.output_size_bytes) : "--";
 
       let actionHtml = "";
-      if (item.target_path) {
+      if (targetName) {
         actionHtml = `
-          <button class="btn btn-secondary btn-sm hist-open-folder" data-path="${item.target_path}" title="Reveal in folder">
+          <button class="btn btn-secondary btn-sm hist-open-folder" data-job-id="${escapeHtml(item.id)}" title="Reveal in folder">
             <span style="width: 13px; height: 13px;">${ICONS.folder}</span>
           </button>
         `;
@@ -115,10 +128,10 @@ export async function loadHistoryData() {
 
       tr.innerHTML = `
         <td>
-          <span style="font-weight: 500; color: var(--text-primary);" title="${item.source_path}">${srcName}</span>
+          <span style="font-weight: 500; color: var(--text-primary);">${escapeHtml(srcName)}</span>
         </td>
-        <td><span class="badge badge-primary">${item.target_format.toUpperCase()}</span></td>
-        <td><span style="color: var(--text-muted); font-size: 11.5px;">${item.engine || '--'}</span></td>
+        <td><span class="badge badge-primary">${escapeHtml((item.target_format || "").toUpperCase())}</span></td>
+        <td><span style="color: var(--text-muted); font-size: 11.5px;">${escapeHtml(item.engine || '--')}</span></td>
         <td>${statusBadge}</td>
         <td><span style="font-family: var(--font-family-mono); font-size: 11.5px; color: var(--text-secondary);">${durStr}</span></td>
         <td><span style="font-size: 11.5px; color: var(--text-secondary);">${sizeStr}</span></td>
@@ -128,7 +141,7 @@ export async function loadHistoryData() {
       const folderBtn = tr.querySelector(".hist-open-folder");
       if (folderBtn) {
         folderBtn.addEventListener("click", () => {
-          api.openFolder(folderBtn.getAttribute("data-path")).catch(err => {
+          api.openFolder(folderBtn.getAttribute("data-job-id")).catch(err => {
             showToast(`Could not open folder: ${err.message}`, "error");
           });
         });
@@ -138,5 +151,12 @@ export async function loadHistoryData() {
     });
   } catch (err) {
     console.error("Failed to load history:", err);
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" style="text-align: center; color: var(--color-danger); padding: var(--space-8);">
+          Failed to load history: ${escapeHtml(err.message)}
+        </td>
+      </tr>
+    `;
   }
 }

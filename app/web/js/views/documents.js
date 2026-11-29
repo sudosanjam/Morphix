@@ -116,7 +116,7 @@ async function loadDocumentFile(file) {
 
     loadedDoc = {
       file: file,
-      path: res.path,
+      file_id: res.file_id,
       meta: meta
     };
 
@@ -129,7 +129,7 @@ async function loadDocumentFile(file) {
     
     docPreviewState = { page: 1, totalPages: 1 };
     if (meta.format === "pdf") {
-      api.getPreviewInfo(res.path).then(info => {
+      api.getPreviewInfo(res.file_id).then(info => {
         if (info && info.total_pages && info.total_pages > 1) {
           docPreviewState.totalPages = info.total_pages;
           const ctrls = document.getElementById("doc-page-ctrls");
@@ -167,7 +167,7 @@ function updateDocLivePreview() {
   }
 
   const contrast = contrastSlider ? Number(contrastSlider.value) / 100.0 : 1.05;
-  const url = api.getPreviewRenderUrl(loadedDoc.path, {
+  const url = api.getPreviewRenderUrl(loadedDoc.file_id, {
     page: docPreviewState.page,
     dark_mode: activeDark,
     contrast: contrast,
@@ -588,7 +588,7 @@ async function executeDocOperation() {
 
   try {
     const job = await api.convert({
-      source_path: loadedDoc.path,
+      source_file_id: loadedDoc.file_id,
       target_format: targetFmt,
       settings: settings,
       overwrite_policy: "rename"
@@ -628,7 +628,7 @@ async function executeDocOperation() {
         downloadBtn.textContent = `Download All (${filesData.total_files} Pages ZIP)`;
         downloadBtn.href = `/api/jobs/${finished.id}/download`;
         downloadBtn.download = `${loadedDoc.file.name.split('.')[0]}_${targetFmt}_pages.zip`;
-        folderBtn.onclick = () => api.openFolder(finished.target_path);
+        folderBtn.onclick = () => api.openFolder(finished.id);
 
         // Remove any existing pages gallery if previously appended
         let gallery = document.getElementById("doc-pages-gallery");
@@ -677,7 +677,7 @@ async function executeDocOperation() {
         downloadBtn.textContent = "Download";
         downloadBtn.href = `/api/jobs/${finished.id}/download`;
         downloadBtn.download = `${loadedDoc.file.name.split('.')[0]}_out.${targetFmt}`;
-        folderBtn.onclick = () => api.openFolder(finished.target_path);
+        folderBtn.onclick = () => api.openFolder(finished.id);
 
         const existingGallery = document.getElementById("doc-pages-gallery");
         if (existingGallery) existingGallery.remove();

@@ -3,10 +3,40 @@
  */
 
 const BASE_URL = "";
+const DEFAULT_TIMEOUT_MS = 30000;
+
+function getCsrfToken() {
+  const meta = document.querySelector('meta[name="morphix-csrf"]');
+  return meta ? meta.getAttribute("content") || "" : "";
+}
 
 async function request(endpoint, options = {}) {
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  // If caller passed their own signal, abort our controller when theirs aborts
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort();
+    } else {
+      options.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    }
+  }
+
   try {
-    const res = await fetch(`${BASE_URL}${endpoint}`, options);
+    const method = (options.method || "GET").toUpperCase();
+    const headers = new Headers(options.headers || {});
+    if (["POST", "PUT", "DELETE", "PATCH"].includes(method)) {
+      const token = getCsrfToken();
+      if (token) headers.set("X-Morphix-Token", token);
+    }
+    const { timeoutMs: _t, signal: _s, ...fetchOpts } = options;
+    const res = await fetch(`${BASE_URL}${endpoint}`, {
+      ...fetchOpts,
+      signal: controller.signal,
+      headers,
+    });
     if (!res.ok) {
       let errorDetail = `Request failed: ${res.status}`;
       try {
@@ -17,8 +47,13 @@ async function request(endpoint, options = {}) {
     }
     return await res.json();
   } catch (err) {
+    if (err.name === "AbortError") {
+      throw new Error(options.signal?.aborted ? "Request aborted" : "Request timed out");
+    }
     console.error(`API Error [${endpoint}]:`, err);
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -27,9 +62,9 @@ export const api = {
   getCapabilities: () => request("/api/capabilities"),
   getTargets: (sourceFormat) => request(`/api/capabilities/targets?source_format=${encodeURIComponent(sourceFormat)}`),
   
-  inspectPath: (path) => {
+  inspectFile: (fileId) => {
     const fd = new FormData();
-    fd.append("path", path);
+    fd.append("file_id", fileId);
     return request("/api/inspect", { method: "POST", body: fd });
   },
 
@@ -51,12 +86,12 @@ export const api = {
     body: JSON.stringify({ items })
   }),
 
-  imagesToPdf: (imagePaths, options = {}) => request("/api/pdf/from-images", {
+  imagesToPdf: (imageFileIds, options = {}) => request("/api/pdf/from-images", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      image_paths: imagePaths,
-      output_destination: options.output_destination,
+      image_file_ids: imageFileIds,
+      output_dir_id: options.output_dir_id,
       settings: options.settings || {},
       title: options.title || "combined_images"
     })
@@ -67,9 +102,9 @@ export const api = {
   getJobFiles: (jobId) => request(`/api/jobs/${jobId}/files`),
   cancelJob: (jobId) => request(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
   
-  openFolder: (path) => {
+  openFolder: (jobId) => {
     const fd = new FormData();
-    fd.append("path", path);
+    fd.append("job_id", jobId);
     return request("/api/open-folder", { method: "POST", body: fd });
   },
 
@@ -105,10 +140,11 @@ export const api = {
 
   cleanTemp: () => request("/api/settings/clean-temp", { method: "POST" }),
 
-  getPreviewInfo: (path) => request(`/api/preview/info?path=${encodeURIComponent(path)}`),
+  getPreviewInfo: (fileId, options = {}) =>
+    request(`/api/preview/info?file_id=${encodeURIComponent(fileId)}`, options),
 
-  getPreviewRenderUrl: (path, options = {}) => {
-    const params = new URLSearchParams({ path });
+  getPreviewRenderUrl: (fileId, options = {}) => {
+    const params = new URLSearchParams({ file_id: fileId });
     if (options.page) params.append("page", options.page);
     if (options.dark_mode) params.append("dark_mode", options.dark_mode);
     if (options.contrast !== undefined) params.append("contrast", options.contrast);

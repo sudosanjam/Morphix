@@ -268,7 +268,7 @@ async function loadAudioFile(file) {
 
     loadedAudio = {
       file: file,
-      path: res.path,
+      file_id: res.file_id,
       meta: meta
     };
 
@@ -317,7 +317,7 @@ async function convertAudio() {
 
   try {
     const job = await api.convert({
-      source_path: loadedAudio.path,
+      source_file_id: loadedAudio.file_id,
       target_format: targetFmt,
       settings: settings,
       overwrite_policy: "rename"
@@ -346,7 +346,7 @@ async function convertAudio() {
       resultMsg.textContent = `Duration: ${finished.duration_seconds}s | Output: ${formatBytes(finished.output_size_bytes)}`;
       downloadBtn.href = `/api/jobs/${finished.id}/download`;
       downloadBtn.download = `${loadedAudio.file.name.split('.')[0]}_converted.${targetFmt}`;
-      folderBtn.onclick = () => api.openFolder(finished.target_path);
+      folderBtn.onclick = () => api.openFolder(finished.id);
     }
   } catch (err) {
     showToast(`Audio conversion failed: ${err.message}`, "error");

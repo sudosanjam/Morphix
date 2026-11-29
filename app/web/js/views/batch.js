@@ -3,7 +3,7 @@
  */
 
 import { api } from "../api.js";
-import { ICONS, showToast, formatBytes } from "../ui.js";
+import { ICONS, showToast, formatBytes, escapeHtml } from "../ui.js";
 
 let batchFiles = [];
 
@@ -188,7 +188,7 @@ async function loadBatchFiles(files) {
       batchFiles.push({
         id: "batch_" + Math.random().toString(36).substr(2, 9),
         name: file.name,
-        path: res.path,
+        file_id: res.file_id,
         format: res.metadata.format || "unknown",
         size: file.size,
         status: "ready",
@@ -196,7 +196,7 @@ async function loadBatchFiles(files) {
         outputPath: null
       });
     } catch (err) {
-      console.error(err);
+      showToast(`Failed to upload ${file.name}: ${err.message}`, "error");
     }
   }
 
@@ -251,7 +251,7 @@ function renderBatchTable() {
 
     tr.innerHTML = `
       <td>
-        <span style="font-weight: 500; color: var(--text-primary);">${item.name}</span>
+        <span style="font-weight: 500; color: var(--text-primary);">${escapeHtml(item.name)}</span>
       </td>
       <td><span class="badge badge-neutral">${item.format.toUpperCase()}</span></td>
       <td style="color: var(--text-muted); font-size: 12px; font-family: var(--font-family-mono);">${formatBytes(item.size)}</td>
@@ -279,41 +279,64 @@ async function runBatchConversion() {
   let doneCount = 0;
   countsElem.textContent = `${doneCount} / ${pending.length}`;
 
+  // Submit all pending jobs
   for (const item of pending) {
     item.status = "converting";
-    renderBatchTable();
-
     try {
       const job = await api.convert({
-        source_path: item.path,
+        source_file_id: item.file_id,
         target_format: targetFmt,
         overwrite_policy: overwritePolicy
       });
       item.jobId = job.id;
-
-      // Poll until done
-      for (let i = 0; i < 30; i++) {
-        await new Promise(r => setTimeout(r, 600));
-        const status = await api.getJob(job.id);
-        if (status.status === "completed") {
-          item.status = "completed";
-          item.outputPath = status.target_path;
-          break;
-        } else if (status.status === "failed") {
-          item.status = "failed";
-          break;
-        }
-      }
     } catch (err) {
       item.status = "failed";
+      doneCount++;
+      showToast(`Failed to submit ${item.name}: ${err.message}`, "error");
     }
+  }
+  renderBatchTable();
 
-    doneCount++;
+  // Poll all active batch jobs together (max 5 minutes)
+  const deadline = Date.now() + 300_000;
+  while (Date.now() < deadline) {
+    const active = pending.filter(f => f.status === "converting" && f.jobId);
+    if (active.length === 0) break;
+
+    await new Promise(r => setTimeout(r, 800));
+    try {
+      const allJobs = await api.getJobs();
+      const jobMap = new Map(allJobs.map(j => [j.id, j]));
+      for (const item of active) {
+        const st = jobMap.get(item.jobId);
+        if (!st) continue;
+        if (st.status === "completed") {
+          item.status = "completed";
+          item.outputPath = st.target_path;
+          doneCount++;
+        } else if (st.status === "failed" || st.status === "cancelled") {
+          item.status = "failed";
+          doneCount++;
+        }
+      }
+    } catch (_) {}
+
     const pct = Math.round((doneCount / pending.length) * 100);
     progressBar.style.width = `${pct}%`;
     countsElem.textContent = `${doneCount} / ${pending.length}`;
     renderBatchTable();
   }
+
+  // Mark any remaining timed-out jobs as failed
+  for (const item of pending) {
+    if (item.status === "converting") {
+      item.status = "failed";
+      doneCount++;
+    }
+  }
+  progressBar.style.width = "100%";
+  countsElem.textContent = `${doneCount} / ${pending.length}`;
+  renderBatchTable();
 
   showToast(`Batch completed: ${doneCount} files processed.`, "success");
   startBtn.disabled = false;

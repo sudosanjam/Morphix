@@ -4,9 +4,12 @@
 
 import { state } from "../state.js";
 import { api } from "../api.js";
-import { ICONS, showToast, formatBytes } from "../ui.js";
+import { ICONS, showToast, formatBytes, escapeHtml } from "../ui.js";
 
 let pollInterval = null;
+let isConverting = false;
+let previewInfoAbort = null;
+let previewDebounceTimer = null;
 let currentViewMode = localStorage.getItem("morphix_convert_view_mode") || "cards"; // 'cards' or 'list'
 
 export function initConvertView() {
@@ -291,7 +294,7 @@ function setupListeners(container) {
       }
       showToast(`Combining ${imageItems.length} images into a single PDF...`, "info", 3000);
       try {
-        const imagePaths = imageItems.map(i => i.path);
+        const imagePaths = imageItems.map(i => i.file_id);
         const firstStem = imageItems[0].name.split(".")[0];
         const job = await api.imagesToPdf(imagePaths, { title: `${firstStem}_merged` });
 
@@ -369,7 +372,7 @@ async function handleFiles(files) {
       state.addToQueue({
         id: "item_" + Math.random().toString(36).substr(2, 9),
         name: res.filename,
-        path: res.path,
+        file_id: res.file_id,
         format: meta.format || "unknown",
         family: meta.family || "other",
         size: meta.size_bytes || file.size,
@@ -386,6 +389,24 @@ async function handleFiles(files) {
       });
     } catch (err) {
       showToast(`Failed to load ${file.name}: ${err.message}`, "error");
+      state.addToQueue({
+        id: "item_" + Math.random().toString(36).substr(2, 9),
+        name: file.name,
+        file_id: null,
+        format: (file.name.split(".").pop() || "unknown").toLowerCase(),
+        family: "other",
+        size: file.size || 0,
+        targets: [],
+        selectedTarget: "",
+        settings: {},
+        status: "failed",
+        progress: 0,
+        progressMessage: "Upload failed",
+        jobId: null,
+        outputPath: null,
+        error: err.message,
+        metadata: {}
+      });
     }
   }
 }
@@ -442,7 +463,7 @@ function updateLivePreview() {
   const contrast = item.settings.dark_mode_contrast !== undefined ? item.settings.dark_mode_contrast : 1.05;
 
   img.classList.add("loading");
-  const url = api.getPreviewRenderUrl(item.path, {
+  const url = api.getPreviewRenderUrl(item.file_id, {
     page: inspectorPreviewState.page,
     dark_mode: activeDark,
     contrast: contrast,
@@ -483,7 +504,7 @@ function openFullscreenPreviewModal(item) {
   const currentTheme = item.settings.dark_mode || (targetFmt.startsWith("pdf_") ? targetFmt.replace("pdf_", "") : "none");
   const activeDark = inspectorPreviewState.showOriginal ? "none" : currentTheme;
   const contrast = item.settings.dark_mode_contrast !== undefined ? item.settings.dark_mode_contrast : 1.05;
-  const highResUrl = api.getPreviewRenderUrl(item.path, {
+  const highResUrl = api.getPreviewRenderUrl(item.file_id, {
     page: inspectorPreviewState.page,
     dark_mode: activeDark,
     contrast: contrast,
@@ -495,7 +516,7 @@ function openFullscreenPreviewModal(item) {
     <div class="preview-modal-content">
       <div class="card-header" style="border-bottom: 1px solid var(--border-subtle); padding: var(--space-3) var(--space-4);">
         <div style="display: flex; align-items: center; gap: var(--space-2);">
-          <span style="font-weight: 600; font-size: var(--font-size-sm);">${item.name}</span>
+          <span style="font-weight: 600; font-size: var(--font-size-sm);">${escapeHtml(item.name)}</span>
           <span class="badge badge-neutral">Page ${inspectorPreviewState.page} of ${inspectorPreviewState.totalPages}</span>
           <span class="badge" style="background: var(--color-primary-light); color: var(--color-primary);">${inspectorPreviewState.showOriginal ? 'Original' : getThemeDisplayName(activeDark)}</span>
         </div>
@@ -504,7 +525,7 @@ function openFullscreenPreviewModal(item) {
         </button>
       </div>
       <div class="preview-modal-body">
-        <img class="preview-modal-img" src="${highResUrl}" alt="${item.name} High Res" />
+        <img class="preview-modal-img" src="${highResUrl}" alt="${escapeHtml(item.name)} High Res" />
       </div>
     </div>
   `;
@@ -591,14 +612,14 @@ function renderQueue() {
             <span style="color: var(--color-primary); font-family: var(--font-family-mono); font-weight: 600;">${item.progress}%</span>
           </div>
           <div class="progress-container">
-            <div class="progress-fill" style="width: ${item.progress}%;"></div>
+            <div class="progress-fill" role="progressbar" aria-valuenow="${item.progress}" aria-valuemin="0" aria-valuemax="100" style="width: ${item.progress}%;"></div>
           </div>
         </div>
       `;
     } else if (item.status === "completed") {
       statusHtml = `<span class="badge badge-success">Done</span>`;
     } else if (item.status === "failed") {
-      statusHtml = `<span class="badge badge-danger" title="${item.error || 'Error'}">Failed</span>`;
+      statusHtml = `<span class="badge badge-danger" title="${escapeHtml(item.error || 'Error')}">Failed</span>`;
     }
 
     // Savings / Theme estimate
@@ -636,8 +657,11 @@ function renderQueue() {
         `;
       }
       actionsHtml += `
-        <button class="btn btn-secondary btn-sm btn-open-folder" data-path="${item.outputPath}" title="Reveal in Folder">
+        <button class="btn btn-secondary btn-sm btn-open-folder" data-job-id="${item.jobId}" title="Reveal in Folder">
           <span style="width: 13px; height: 13px;">${ICONS.folder}</span>
+        </button>
+        <button class="btn btn-ghost btn-sm btn-reconvert-item" data-id="${item.id}" title="Convert again to another format or with new settings">
+          <span style="width: 13px; height: 13px;">${ICONS.refresh}</span>
         </button>
       `;
     }
@@ -657,8 +681,8 @@ function renderQueue() {
         <div class="morph-card-top">
           <div class="morph-card-file-info">
             ${isVisualFile ? `
-              <div class="morph-card-thumb-wrap" title="${item.name}">
-                <img src="${api.getPreviewRenderUrl(item.path, { page: 1, dpi: 60, dark_mode: item.settings.dark_mode })}" class="morph-card-thumb-img" alt="${item.format.toUpperCase()}" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';" />
+              <div class="morph-card-thumb-wrap" title="${escapeHtml(item.name)}">
+                <img src="${api.getPreviewRenderUrl(item.file_id, { page: 1, dpi: 60, dark_mode: item.settings.dark_mode })}" class="morph-card-thumb-img" alt="${item.format.toUpperCase()}" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';" />
                 <div class="morph-card-icon" style="display: none; background: ${getFamilyBg(item.family)}; color: ${getFamilyColor(item.family)}; width: 100%; height: 100%;">
                   ${ICONS[item.family] || ICONS.document}
                 </div>
@@ -669,7 +693,7 @@ function renderQueue() {
               </div>
             `}
             <div style="min-width: 0;">
-              <div class="morph-card-name" title="${item.name}">${item.name}</div>
+              <div class="morph-card-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
               <div class="morph-card-meta">
                 <span>${formatBytes(item.size)}</span>
                 <span>·</span>
@@ -687,7 +711,7 @@ function renderQueue() {
         <div class="morph-flow-pill">
           <span class="morph-tag">${item.format.toUpperCase()}</span>
           <span class="morph-arrow">${ICONS.arrowRight}</span>
-          <select class="morph-target-select format-selector" data-id="${item.id}">
+          <select class="morph-target-select format-selector" data-id="${item.id}" aria-label="Target format for ${escapeHtml(item.name)}">
             ${targetOptions || `<option value="">No targets</option>`}
           </select>
         </div>
@@ -713,7 +737,7 @@ function renderQueue() {
         <td>
           <div style="display: flex; align-items: center; gap: var(--space-2-5);">
             <span style="width: 20px; height: 20px; color: ${getFamilyColor(item.family)};">${ICONS[item.family] || ICONS.document}</span>
-            <span style="font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${item.name}">${item.name}</span>
+            <span style="font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
           </div>
         </td>
         <td><span class="badge badge-neutral">${item.format.toUpperCase()}</span></td>
@@ -745,7 +769,28 @@ function bindItemEvents(element, item) {
   const sel = element.querySelector(".format-selector");
   if (sel) {
     sel.addEventListener("change", (e) => {
-      state.updateQueueItem(item.id, { selectedTarget: e.target.value });
+      const updates = { selectedTarget: e.target.value };
+      if (item.status === "completed" || item.status === "failed" || item.status === "cancelled") {
+        updates.status = "ready";
+        updates.progress = 0;
+        updates.progressMessage = "Ready";
+        updates.error = null;
+      }
+      state.updateQueueItem(item.id, updates);
+      renderSettingsPanel();
+    });
+  }
+
+  const reconvertBtn = element.querySelector(".btn-reconvert-item");
+  if (reconvertBtn) {
+    reconvertBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.updateQueueItem(item.id, {
+        status: "ready",
+        progress: 0,
+        progressMessage: "Ready",
+        error: null
+      });
       renderSettingsPanel();
     });
   }
@@ -770,7 +815,7 @@ function bindItemEvents(element, item) {
   if (folderBtn) {
     folderBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      api.openFolder(folderBtn.getAttribute("data-path")).catch(err => {
+      api.openFolder(folderBtn.getAttribute("data-job-id")).catch(err => {
         showToast(`Could not open folder: ${err.message}`, "error");
       });
     });
@@ -842,7 +887,7 @@ function renderSettingsPanel() {
       <div class="inspector-section">
         <div class="inspector-section-title">Selected Asset</div>
         <div style="font-weight: 600; font-size: var(--font-size-sm); color: var(--text-primary); word-break: break-all;">
-          ${item.name}
+          ${escapeHtml(item.name)}
         </div>
         <div style="display: flex; align-items: center; gap: var(--space-2); margin-top: 2px;">
           <span class="badge badge-neutral">${formatBytes(item.size)}</span>
@@ -864,7 +909,9 @@ function renderSettingsPanel() {
       inspectorPreviewState.showOriginal = false;
 
       if (item.format === "pdf" && (!item.metadata || !item.metadata.properties || !item.metadata.properties.page_count)) {
-        api.getPreviewInfo(item.path).then(info => {
+        if (previewInfoAbort) previewInfoAbort.abort();
+        previewInfoAbort = new AbortController();
+        api.getPreviewInfo(item.file_id, { signal: previewInfoAbort.signal }).then(info => {
           if (info && info.total_pages && info.total_pages > 1) {
             inspectorPreviewState.totalPages = info.total_pages;
             const ctrls = document.getElementById("preview-page-ctrls");
@@ -879,7 +926,7 @@ function renderSettingsPanel() {
     const currentTheme = item.settings.dark_mode || (targetFmt.startsWith("pdf_") ? targetFmt.replace("pdf_", "") : "none");
     const activeDark = inspectorPreviewState.showOriginal ? "none" : currentTheme;
     const contrastVal = item.settings.dark_mode_contrast !== undefined ? item.settings.dark_mode_contrast : 1.05;
-    const previewUrl = api.getPreviewRenderUrl(item.path, {
+    const previewUrl = api.getPreviewRenderUrl(item.file_id, {
       page: inspectorPreviewState.page,
       dark_mode: activeDark,
       contrast: contrastVal,
@@ -1271,39 +1318,57 @@ function renderSettingsPanel() {
 }
 
 async function startConversionQueue() {
+  if (isConverting) {
+    showToast("Conversion already running", "info");
+    return;
+  }
   const readyItems = state.queue.filter(i => i.status === "ready" || i.status === "failed");
   if (readyItems.length === 0) {
     showToast("No files ready to convert.", "info");
     return;
   }
 
+  isConverting = true;
+  const startBtn = document.getElementById("btn-start-convert");
+  if (startBtn) startBtn.disabled = true;
+
   window.hyperspacePulse?.(3.2);
   showToast(`Starting conversion of ${readyItems.length} file(s)...`, "info");
 
-  for (const item of readyItems) {
-    item.status = "converting";
-    item.progress = 5;
-    item.progressMessage = "Starting...";
-    renderQueue();
-
-    try {
-      const job = await api.convert({
-        source_path: item.path,
-        target_format: item.selectedTarget,
-        settings: item.settings,
-        overwrite_policy: "rename"
-      });
-      item.jobId = job.id;
-    } catch (err) {
-      item.status = "failed";
-      item.error = err.message;
-      item.progressMessage = `Failed: ${err.message}`;
+  try {
+    for (const item of readyItems) {
+      if (!item.file_id) {
+        item.status = "failed";
+        item.error = "File was not uploaded";
+        continue;
+      }
+      item.status = "converting";
+      item.progress = 5;
+      item.progressMessage = "Starting...";
       renderQueue();
-    }
-  }
 
-  if (!pollInterval) {
-    pollInterval = setInterval(pollActiveJobs, 1000);
+      try {
+        const job = await api.convert({
+          source_file_id: item.file_id,
+          target_format: item.selectedTarget,
+          settings: item.settings,
+          overwrite_policy: "rename"
+        });
+        item.jobId = job.id;
+      } catch (err) {
+        item.status = "failed";
+        item.error = err.message;
+        item.progressMessage = `Failed: ${err.message}`;
+        renderQueue();
+      }
+    }
+
+    if (!pollInterval) {
+      pollInterval = setInterval(pollActiveJobs, 1000);
+    }
+  } finally {
+    isConverting = false;
+    if (startBtn) startBtn.disabled = false;
   }
 }
 
@@ -1316,9 +1381,14 @@ async function pollActiveJobs() {
   }
 
   try {
+    const allJobs = await api.getJobs();
+    const jobMap = new Map(allJobs.map(j => [j.id, j]));
+
     for (const item of convertingItems) {
       if (!item.jobId) continue;
-      const job = await api.getJob(item.jobId);
+      const job = jobMap.get(item.jobId);
+      if (!job) continue;
+
       item.progress = job.progress || 0;
       item.progressMessage = job.progress_message || "";
       item.outputPath = job.target_path;
@@ -1332,6 +1402,9 @@ async function pollActiveJobs() {
         item.status = "failed";
         item.error = job.error_message || "Conversion failed";
         showToast(`Failed: ${item.name} (${item.error})`, "error");
+      } else if (job.status === "cancelled") {
+        item.status = "cancelled";
+        item.progressMessage = "Cancelled";
       }
     }
     renderQueue();
@@ -1362,7 +1435,7 @@ async function openPagesModal(item) {
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: var(--space-2-5);">
             <h3 class="modal-title" style="margin: 0; font-size: var(--font-size-md);">
-              ${item.name} · Converted Pages
+              ${escapeHtml(item.name)} · Converted Pages
             </h3>
             <span class="badge badge-primary">${filesData.total_files} Pages (${item.selectedTarget.toUpperCase()})</span>
           </div>
@@ -1418,7 +1491,7 @@ async function openPagesModal(item) {
     const folderBtn = modal.querySelector(".btn-modal-folder");
     if (folderBtn) {
       folderBtn.addEventListener("click", () => {
-        api.openFolder(item.outputPath).catch(err => {
+        api.openFolder(item.jobId).catch(err => {
           showToast(`Could not open folder: ${err.message}`, "error");
         });
       });

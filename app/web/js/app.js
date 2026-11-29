@@ -5,7 +5,7 @@
 
 import { state } from "./state.js?v=1.4.1";
 import { api } from "./api.js?v=1.4.1";
-import { ICONS, showToast, formatBytes } from "./ui.js?v=1.4.1";
+import { ICONS, showToast, formatBytes, escapeHtml } from "./ui.js?v=1.4.1";
 
 import { initConvertView } from "./views/convert.js?v=1.4.1";
 import { initBatchView } from "./views/batch.js?v=1.4.1";
@@ -95,10 +95,13 @@ function switchView(viewName) {
 
   // Update sidebar active states
   document.querySelectorAll(".nav-item").forEach(item => {
+    item.setAttribute("role", "menuitem");
     if (item.getAttribute("data-nav") === viewName) {
       item.classList.add("active");
+      item.setAttribute("aria-current", "page");
     } else {
       item.classList.remove("active");
+      item.removeAttribute("aria-current");
     }
   });
 
@@ -315,7 +318,7 @@ function setupQueueDrawer() {
         drawerBody.innerHTML = queue.map(item => `
           <div style="padding: 10px 12px; background: var(--bg-surface-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); font-size: 12px; display: flex; flex-direction: column; gap: 4px;">
             <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span style="font-weight: 500; color: var(--text-primary); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.name}</span>
+              <span style="font-weight: 500; color: var(--text-primary); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(item.name)}</span>
               <span class="badge ${item.status === 'completed' ? 'badge-success' : item.status === 'failed' ? 'badge-danger' : item.status === 'converting' ? 'badge-primary' : 'badge-neutral'}" style="font-size: 10px;">${item.status}</span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text-muted);">
