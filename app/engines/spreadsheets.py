@@ -8,6 +8,13 @@ import openpyxl
 
 from app.engines.base import EngineCapability
 from app.core.errors import ConversionFailedError
+from app.core.engine_limits import (
+    MAX_SPREADSHEET_ROWS,
+    MAX_SPREADSHEET_COLS,
+    MAX_SPREADSHEET_SHEETS,
+    MAX_TEXT_READ_BYTES,
+    ALLOWED_ENCODINGS,
+)
 
 
 class SpreadsheetEngine(EngineCapability):
@@ -49,6 +56,12 @@ class SpreadsheetEngine(EngineCapability):
         if ext == "xlsx":
             try:
                 wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+                if len(wb.sheetnames) > MAX_SPREADSHEET_SHEETS:
+                    raise ConversionFailedError(f"Spreadsheet exceeds maximum sheet limit ({MAX_SPREADSHEET_SHEETS}).")
+                for name in wb.sheetnames:
+                    ws = wb[name]
+                    if (ws.max_row or 0) > MAX_SPREADSHEET_ROWS or (ws.max_column or 0) > MAX_SPREADSHEET_COLS:
+                        raise ConversionFailedError("Spreadsheet dimensions exceed safety limits.")
                 info["sheets"] = wb.sheetnames
                 if wb.sheetnames:
                     ws = wb[wb.sheetnames[0]]
@@ -86,6 +99,8 @@ class SpreadsheetEngine(EngineCapability):
         target_path.parent.mkdir(parents=True, exist_ok=True)
 
         encoding = settings.get("encoding", "utf-8")
+        if encoding not in ALLOWED_ENCODINGS:
+            encoding = "utf-8"
         delimiter_map = {
             "comma": ",",
             "tab": "\t",

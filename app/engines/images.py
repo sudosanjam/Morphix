@@ -6,7 +6,10 @@ from typing import Optional, Dict, Any, Tuple
 from PIL import Image, ImageOps, ImageFilter, ImageEnhance
 
 from app.engines.base import EngineCapability
-from app.core.errors import ConversionFailedError, ValidationError
+from app.core.errors import ConversionFailedError
+from app.core.engine_limits import MAX_IMAGE_PIXELS
+
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
 class ImageEngine(EngineCapability):
@@ -54,6 +57,7 @@ class ImageEngine(EngineCapability):
             progress_cb(10, "Opening source image...")
 
         try:
+            Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
             with Image.open(source_path) as img:
                 # Handle orientation tag automatically
                 try:

@@ -1,6 +1,7 @@
 """Structured data conversion: JSON, YAML, XML, and CSV."""
 
 import json
+import re
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 import yaml
@@ -9,6 +10,9 @@ import defusedxml.ElementTree as DefusedET
 
 from app.engines.base import EngineCapability
 from app.core.errors import ConversionFailedError
+from app.core.engine_limits import MAX_TEXT_READ_BYTES
+
+_VALID_XML_TAG_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.-]*$")
 
 
 class StructuredDataEngine(EngineCapability):
@@ -84,8 +88,11 @@ class StructuredDataEngine(EngineCapability):
             tgt_fmt = "yaml"
 
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        indent = int(settings.get("indent", 2))
+        indent = max(0, min(int(settings.get("indent", 2)), 8))
         sort_keys = bool(settings.get("sort_keys", False))
+
+        if source_path.stat().st_size > MAX_TEXT_READ_BYTES:
+            raise ConversionFailedError("Structured data file exceeds maximum allowed size.")
 
         if progress_cb:
             progress_cb(10, f"Parsing {src_ext.upper()} input...")
@@ -117,7 +124,9 @@ class StructuredDataEngine(EngineCapability):
                 with open(target_path, "w", encoding="utf-8") as f:
                     yaml.dump(parsed_data, f, indent=indent, sort_keys=sort_keys, allow_unicode=True)
             elif tgt_fmt == "xml":
-                root_tag = settings.get("root_tag", "root")
+                root_tag = str(settings.get("root_tag", "root"))
+                if not _VALID_XML_TAG_RE.match(root_tag):
+                    root_tag = "root"
                 root_elem = cls._dict_to_xml(root_tag, parsed_data)
                 tree = ET.ElementTree(root_elem)
                 ET.indent(tree, space="  " if indent > 0 else "")

@@ -65,6 +65,8 @@ def inspect_file(file_path: Path | str) -> Dict[str, Any]:
     # 1. Images
     if family == "image":
         try:
+            from app.core.engine_limits import MAX_IMAGE_PIXELS
+            Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
             with Image.open(path) as img:
                 w, h = img.size
                 result["properties"] = {
@@ -131,13 +133,15 @@ def inspect_file(file_path: Path | str) -> Dict[str, Any]:
                 result["properties"] = {"warning": f"Could not inspect Word document: {e}"}
         elif fmt in ("txt", "md", "html"):
             try:
-                content = path.read_text(encoding="utf-8", errors="replace")
-                lines = content.splitlines()
-                result["properties"] = {
-                    "line_count": len(lines),
-                    "char_count": len(content),
-                    "word_count": len(content.split())
-                }
+                from app.core.engine_limits import MAX_TEXT_READ_BYTES
+                if size_bytes <= MAX_TEXT_READ_BYTES:
+                    content = path.read_text(encoding="utf-8", errors="replace")
+                    lines = content.splitlines()
+                    result["properties"] = {
+                        "line_count": len(lines),
+                        "char_count": len(content),
+                        "word_count": len(content.split())
+                    }
             except Exception:
                 pass
 

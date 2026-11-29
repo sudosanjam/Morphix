@@ -26,6 +26,12 @@ from reportlab.lib import colors
 from app.engines.base import EngineCapability
 from app.engines.pdf import PDFEngine
 from app.core.errors import ConversionFailedError
+from app.core.engine_limits import (
+    MAX_EMBEDDED_IMAGE_BYTES,
+    MAX_TOTAL_EMBEDDED_IMAGE_BYTES,
+    MAX_TEXT_READ_BYTES,
+    MAX_PDF_PAGES,
+)
 
 # Check for Word COM availability on Windows
 _WORD_COM_AVAILABLE = False
@@ -597,8 +603,14 @@ class WordEngine(EngineCapability):
                 media_files = [n for n in zf.namelist() if n.startswith("word/media/")]
                 if media_files:
                     body_elements.append('<div class="doc-images-section"><h3>Embedded Media</h3><div class="doc-images-grid">')
+                    total_img_bytes = 0
                     for m in media_files:
+                        info = zf.getinfo(m)
+                        if info.file_size > MAX_EMBEDDED_IMAGE_BYTES or (total_img_bytes + info.file_size) > MAX_TOTAL_EMBEDDED_IMAGE_BYTES:
+                            body_elements.append(f'<!-- Skipped oversized embedded image: {Path(m).name} -->')
+                            continue
                         img_data = zf.read(m)
+                        total_img_bytes += len(img_data)
                         ext = m.split(".")[-1].lower()
                         mime = f"image/{ext}" if ext != "jpg" else "image/jpeg"
                         b64 = base64.b64encode(img_data).decode("ascii")
@@ -720,6 +732,8 @@ class WordEngine(EngineCapability):
             doc.core_properties.title = title
 
         if source_format == "txt":
+            if source_path.stat().st_size > MAX_TEXT_READ_BYTES:
+                raise ConversionFailedError("HTML file exceeds maximum allowed size.")
             content = source_path.read_text(encoding="utf-8", errors="replace")
             for para in content.split("\n\n"):
                 p_clean = para.strip()
@@ -727,6 +741,8 @@ class WordEngine(EngineCapability):
                     doc.add_paragraph(p_clean)
 
         elif source_format in ("md", "markdown"):
+            if source_path.stat().st_size > MAX_TEXT_READ_BYTES:
+                raise ConversionFailedError("HTML file exceeds maximum allowed size.")
             content = source_path.read_text(encoding="utf-8", errors="replace")
             in_table = False
             table_rows = []
@@ -818,6 +834,8 @@ class WordEngine(EngineCapability):
                     if text and self.current_para:
                         self.current_para.add_run(text)
 
+            if source_path.stat().st_size > MAX_TEXT_READ_BYTES:
+                raise ConversionFailedError("HTML file exceeds maximum allowed size.")
             content = source_path.read_text(encoding="utf-8", errors="replace")
             parser = SimpleHTMLToDocx(doc)
             parser.feed(content)
@@ -825,6 +843,8 @@ class WordEngine(EngineCapability):
         elif source_format == "pdf":
             import pypdf
             reader = pypdf.PdfReader(str(source_path))
+            if len(reader.pages) > MAX_PDF_PAGES:
+                raise ConversionFailedError(f"PDF exceeds maximum page limit ({MAX_PDF_PAGES}).")
             for i, page in enumerate(reader.pages):
                 doc.add_heading(f"Page {i + 1}", level=2)
                 txt = page.extract_text() or ""

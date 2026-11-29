@@ -17,7 +17,8 @@ except ImportError:
     pdfium = None
 
 from app.engines.base import EngineCapability
-from app.core.errors import ConversionFailedError, ValidationError
+from app.core.errors import ConversionFailedError
+from app.core.engine_limits import MAX_PDF_PAGES, MAX_TEXT_READ_BYTES, MAX_IMAGE_PIXELS
 
 
 class PDFEngine(EngineCapability):
@@ -196,6 +197,8 @@ class PDFEngine(EngineCapability):
             if src_ext == "pdf" and tgt_fmt == "txt":
                 cls._set_last_output_files([target_path])
                 reader = pypdf.PdfReader(str(source_path))
+                if len(reader.pages) > MAX_PDF_PAGES:
+                    raise ConversionFailedError(f"PDF exceeds maximum page limit ({MAX_PDF_PAGES}).")
                 total = len(reader.pages)
                 extracted_text = []
                 for idx, page in enumerate(reader.pages):
@@ -292,6 +295,8 @@ class PDFEngine(EngineCapability):
 
                 # Standard PDF -> PDF (Page operations, metadata editing, rotation, page range)
                 reader = pypdf.PdfReader(str(source_path))
+                if len(reader.pages) > MAX_PDF_PAGES:
+                    raise ConversionFailedError(f"PDF exceeds maximum page limit ({MAX_PDF_PAGES}).")
                 writer = pypdf.PdfWriter()
 
                 # Parse page range

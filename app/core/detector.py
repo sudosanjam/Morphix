@@ -152,29 +152,39 @@ def detect_file_format(file_path: Path | str) -> FormatDetectionResult:
         # 4. ZIP-based containers (Office Open XML, OpenDocument, EPUB, ZIP)
         elif header.startswith(b"PK\x03\x04") or header.startswith(b"PK\x05\x06"):
             try:
-                with zipfile.ZipFile(path, "r") as zf:
-                    namelist = zf.namelist()
-                    if "word/document.xml" in namelist:
-                        sig_fmt = "docx"
-                    elif "xl/workbook.xml" in namelist:
-                        sig_fmt = "xlsx"
-                    elif "ppt/presentation.xml" in namelist:
-                        sig_fmt = "pptx"
-                    elif "mimetype" in namelist:
-                        mimetype = zf.read("mimetype").decode("ascii", errors="ignore").strip()
-                        if "epub" in mimetype:
-                            sig_fmt = "epub"
-                        elif "opendocument.text" in mimetype:
-                            sig_fmt = "odt"
-                        elif "opendocument.spreadsheet" in mimetype:
-                            sig_fmt = "ods"
-                        elif "opendocument.presentation" in mimetype:
-                            sig_fmt = "odp"
-                        else:
+                from app.core.engine_limits import MAX_FILE_SIZE_BYTES, MAX_ARCHIVE_MEMBERS
+                if path.stat().st_size > MAX_FILE_SIZE_BYTES:
+                    sig_fmt = "zip"
+                    confidence = 0.7
+                else:
+                    with zipfile.ZipFile(path, "r") as zf:
+                        infos = zf.infolist()
+                        if len(infos) > MAX_ARCHIVE_MEMBERS:
                             sig_fmt = "zip"
-                    else:
-                        sig_fmt = "zip"
-                    confidence = 1.0
+                            confidence = 0.7
+                        else:
+                            namelist = [i.filename for i in infos]
+                            if "word/document.xml" in namelist:
+                                sig_fmt = "docx"
+                            elif "xl/workbook.xml" in namelist:
+                                sig_fmt = "xlsx"
+                            elif "ppt/presentation.xml" in namelist:
+                                sig_fmt = "pptx"
+                            elif "mimetype" in namelist:
+                                mimetype = zf.read("mimetype").decode("ascii", errors="ignore").strip()
+                                if "epub" in mimetype:
+                                    sig_fmt = "epub"
+                                elif "opendocument.text" in mimetype:
+                                    sig_fmt = "odt"
+                                elif "opendocument.spreadsheet" in mimetype:
+                                    sig_fmt = "ods"
+                                elif "opendocument.presentation" in mimetype:
+                                    sig_fmt = "odp"
+                                else:
+                                    sig_fmt = "zip"
+                            else:
+                                sig_fmt = "zip"
+                            confidence = 1.0
             except Exception:
                 sig_fmt = "zip"
                 confidence = 0.8
