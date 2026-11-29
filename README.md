@@ -49,29 +49,29 @@
 When you download and extract the Git ZIP package on any new computer:
 
 #### On Windows (One-Click Executables):
-Morphix includes native standalone 1-click executables with custom high-DPI icons:
-- **`Setup.exe` (or `Setup-Morphix.exe`)**: One-click environment installer. Verifies Python 3, sets up `.venv`, upgrades pip, installs all dependencies from `requirements.txt`, creates a Desktop shortcut, and offers to launch the app.
-- **`Update.exe` (or `Update-Morphix.exe`)**: One-click updater. Pulls latest commits from Git, syncs updated dependencies, and tests core integrity.
-- **`Morphix.exe` (or `Run-Morphix.exe`)**: One-click app launcher. Launches the local media engine and opens `http://127.0.0.1:7474` in your default browser.
-- *Companion scripts:* `setup.bat`, `update.bat`, and `run.bat` are also provided.
+Morphix includes native standalone 1-click executables in the root directory with custom icons:
+- **`Setup.exe`**: One-click environment installer. Verifies Python 3, sets up `.venv`, upgrades pip, installs all dependencies from `requirements.txt`, creates a Desktop shortcut, and offers to launch the app.
+- **`Update.exe`**: One-click updater. Pulls latest commits from Git, syncs updated dependencies, and tests core integrity.
+- **`Morphix.exe`**: One-click app launcher. Launches the local media engine minimized to the system tray and opens `http://127.0.0.1:7474` in your default browser.
+- *Companion scripts:* Batch and PowerShell scripts (`setup.bat`, `update.bat`, `run.bat`, `windows_install.bat`, `windows_install.ps1`) are located in `packaging/windows/scripts/`.
 
 #### On Linux:
-Run the root installer:
+Run the Linux installer:
 ```bash
-./linux_install.sh
-# or: bash linux_install.sh
+./packaging/linux/linux_install.sh
+# or: bash packaging/linux/linux_install.sh
 ```
 - Checks for Python 3 (>= 3.10) and distro dependencies (`python3-venv`, `pip`).
 - Sets up an isolated `.venv` environment and installs dependencies.
-- Creates root launcher `./run_morphix.sh`, registers `~/.local/bin/morphix` in PATH, and adds `morphix.desktop`.
+- Creates launcher `packaging/linux/run_morphix.sh`, registers `~/.local/bin/morphix` in PATH, and adds `morphix.desktop`.
 - Immediately launches the Morphix Web GUI in your default browser at `http://127.0.0.1:7474`.
 
 ---
 
 ### 3.2 Running & Everyday Launching
 After the initial one-click setup, you can launch Morphix at any time by:
-- **Windows**: Double-clicking `Morphix.exe` or `run.bat` (or your Desktop shortcut).
-- **Linux**: Running `./run_morphix.sh` or typing `morphix` in your terminal.
+- **Windows**: Double-clicking `Morphix.exe` (or your Desktop shortcut).
+- **Linux**: Running `./packaging/linux/run_morphix.sh` or typing `morphix` in your terminal.
 
 ---
 

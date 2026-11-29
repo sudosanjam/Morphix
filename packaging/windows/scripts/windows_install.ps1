@@ -11,10 +11,7 @@ param (
 
 $ErrorActionPreference = "Stop"
 
-$ProjectRoot = $PSScriptRoot
-if (-not $ProjectRoot) {
-    $ProjectRoot = (Get-Location).Path
-}
+$ProjectRoot = if ($PSScriptRoot) { (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path } else { (Get-Location).Path }
 Set-Location -Path $ProjectRoot
 
 Write-Host ""

@@ -1,6 +1,6 @@
 @echo off
 title Morphix - Local Engine
-cd /d "%~dp0"
+cd /d "%~dp0\..\..\.."
 
 if not exist ".venv\Scripts\python.exe" (
     echo .venv not found. Launching Setup...

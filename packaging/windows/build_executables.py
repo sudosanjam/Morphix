@@ -24,21 +24,18 @@ TARGETS = [
         "src": SRC_DIR / "Setup.cs",
         "icon": ICONS_DIR / "setup.ico",
         "out_primary": ROOT_DIR / "Setup.exe",
-        "out_alias": ROOT_DIR / "Setup-Morphix.exe",
         "name": "Morphix Setup & Installer"
     },
     {
         "src": SRC_DIR / "Update.cs",
         "icon": ICONS_DIR / "update.ico",
         "out_primary": ROOT_DIR / "Update.exe",
-        "out_alias": ROOT_DIR / "Update-Morphix.exe",
         "name": "Morphix One-Click Updater"
     },
     {
         "src": SRC_DIR / "Run.cs",
         "icon": ICONS_DIR / "morphix.ico",
         "out_primary": ROOT_DIR / "Morphix.exe",
-        "out_alias": ROOT_DIR / "Run-Morphix.exe",
         "name": "Morphix Runner"
     }
 ]
@@ -54,7 +51,6 @@ def compile_all():
         src = target["src"]
         icon = target["icon"]
         out_primary = target["out_primary"]
-        out_alias = target["out_alias"]
 
         print(f"\nBuilding {target['name']} -> {out_primary.name} ...")
         cmd = [
@@ -74,11 +70,6 @@ def compile_all():
 
         size_kb = out_primary.stat().st_size / 1024
         print(f"  [✓] Created {out_primary} ({size_kb:.1f} KB)")
-
-        # Create alias copy
-        import shutil
-        shutil.copyfile(out_primary, out_alias)
-        print(f"  [✓] Created alias {out_alias}")
 
     print("\nAll executables built successfully with aesthetic custom icons!")
 

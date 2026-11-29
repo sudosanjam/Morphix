@@ -6,7 +6,8 @@
 
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LINUX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "${LINUX_DIR}/../.." && pwd)"
 cd "${SCRIPT_DIR}"
 
 NO_LAUNCH=0
@@ -120,34 +121,36 @@ echo -e "  \033[1;32m[OK] Dependencies installed and verified.\033[0m"
 echo ""
 echo -e "\033[1;33m[5/5] Configuring launchers and desktop integration...\033[0m"
 
-# 5.1 Root launcher script
-cat << 'EOF' > "${SCRIPT_DIR}/run_morphix.sh"
+# 5.1 Launcher script
+cat << 'EOF' > "${LINUX_DIR}/run_morphix.sh"
 #!/usr/bin/env bash
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LINUX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${LINUX_DIR}/../.." && pwd)"
+cd "${ROOT_DIR}"
 
-if [ ! -f "${SCRIPT_DIR}/.venv/bin/python" ]; then
-    echo "[ERROR] Virtual environment not found. Please run ./linux_install.sh first."
+if [ ! -f "${ROOT_DIR}/.venv/bin/python" ]; then
+    echo "[ERROR] Virtual environment not found. Please run ./packaging/linux/linux_install.sh first."
     exit 1
 fi
 
 if [ $# -eq 0 ]; then
     echo "Starting Morphix Web GUI (http://127.0.0.1:7474)..."
     echo "Press Ctrl+C to stop the server."
-    exec "${SCRIPT_DIR}/.venv/bin/python" -m app.cli.main serve
+    exec "${ROOT_DIR}/.venv/bin/python" -m app.cli.main serve
 else
-    exec "${SCRIPT_DIR}/.venv/bin/python" -m app.cli.main "$@"
+    exec "${ROOT_DIR}/.venv/bin/python" -m app.cli.main "$@"
 fi
 EOF
-chmod +x "${SCRIPT_DIR}/run_morphix.sh"
-chmod +x "${SCRIPT_DIR}/linux_install.sh"
-echo -e "  \033[1;32m[OK] Created executable launcher: ${SCRIPT_DIR}/run_morphix.sh\033[0m"
+chmod +x "${LINUX_DIR}/run_morphix.sh"
+chmod +x "${LINUX_DIR}/linux_install.sh"
+echo -e "  \033[1;32m[OK] Created executable launcher: ${LINUX_DIR}/run_morphix.sh\033[0m"
 
 # 5.2 User PATH binary in ~/.local/bin/morphix (if directory exists or can be created)
 BIN_DIR="${HOME}/.local/bin"
 mkdir -p "${BIN_DIR}"
 cat << EOF > "${BIN_DIR}/morphix"
 #!/usr/bin/env bash
-exec "${SCRIPT_DIR}/run_morphix.sh" "\$@"
+exec "${LINUX_DIR}/run_morphix.sh" "\$@"
 EOF
 chmod +x "${BIN_DIR}/morphix"
 echo -e "  \033[1;32m[OK] Registered user CLI command: ${BIN_DIR}/morphix\033[0m"
@@ -161,7 +164,7 @@ Version=1.0
 Type=Application
 Name=Morphix
 Comment=Universal Offline File Conversion Suite
-Exec=${SCRIPT_DIR}/run_morphix.sh
+Exec=${LINUX_DIR}/run_morphix.sh
 Icon=utilities-system-monitor
 Terminal=true
 Categories=Utility;AudioVideo;Graphics;Office;

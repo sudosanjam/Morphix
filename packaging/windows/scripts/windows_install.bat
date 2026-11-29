@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 title Morphix Installer - Universal Offline File Conversion Suite
 
-cd /d "%~dp0"
+cd /d "%~dp0\..\..\.."
 
 echo ======================================================================
 echo    Morphix - Universal Offline File Conversion Suite

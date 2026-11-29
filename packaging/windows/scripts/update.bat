@@ -1,6 +1,6 @@
 @echo off
 title Morphix - One-Click Updater
-cd /d "%~dp0"
+cd /d "%~dp0\..\..\.."
 
 echo =============================================================
 echo             Morphix One-Click Repository Updater
