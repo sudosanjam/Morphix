@@ -58,6 +58,70 @@ class SecurityError(MorphixError):
 
 class JobCancelledError(MorphixError):
     """Raised when a running or queued job is cancelled."""
+    def __init__(self, job_id: str = ""):
+        msg = f"Job '{job_id}' was cancelled." if job_id else "Job was cancelled."
+        super().__init__(msg, code="ERR_JOB_CANCELLED")
+
+
+class OverloadError(MorphixError):
+    """Raised when the job submission queue is at capacity or shutting down."""
+    def __init__(self, message: str = "Job queue is full; try again later"):
+        super().__init__(message, code="ERR_OVERLOAD")
+
+
+def run_cancellable_subprocess(
+    cmd: list,
+    timeout: int,
+    is_cancelled_callback=None,
+    error_prefix: str = "Subprocess",
+):
+    """Run a subprocess with cooperative cancellation polling and timeout."""
+    import subprocess
+    import time
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + timeout
+    try:
+        while proc.poll() is None:
+            if is_cancelled_callback and is_cancelled_callback():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                raise JobCancelledError()
+            if time.monotonic() > deadline:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                raise ConversionFailedError(f"{error_prefix} timed out after {timeout} seconds.")
+            time.sleep(0.25)
+
+        stdout, stderr = proc.communicate()
+        if proc.returncode != 0:
+            raise ConversionFailedError(
+                f"{error_prefix} exited with code {proc.returncode}",
+                stderr=stderr or "",
+                exit_code=proc.returncode,
+            )
+        return stdout, stderr
+    except (JobCancelledError, ConversionFailedError):
+        raise
+    except Exception as e:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        raise ConversionFailedError(f"{error_prefix} execution failed: {str(e)}")
     def __init__(self, job_id: str):
         super().__init__(f"Job '{job_id}' was cancelled by the user.", code="ERR_JOB_CANCELLED")
         self.job_id = job_id

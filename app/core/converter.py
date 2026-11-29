@@ -89,14 +89,19 @@ def execute_conversion(
             progress_callback(pct, msg)
 
     try:
-        # Run conversion in engine
-        result_path = engine_cls.convert(
+        import inspect
+        convert_kwargs = dict(
             source_path=source_p,
             target_path=target_p,
             target_format=planned_job.target_format,
             settings=planned_job.settings,
-            progress_cb=wrapped_progress
+            progress_cb=wrapped_progress,
         )
+        if "is_cancelled_callback" in inspect.signature(engine_cls.convert).parameters:
+            convert_kwargs["is_cancelled_callback"] = is_cancelled_callback
+
+        # Run conversion in engine
+        result_path = engine_cls.convert(**convert_kwargs)
 
         check_cancel()
 
@@ -142,4 +147,11 @@ def execute_conversion(
                 target_p.unlink()
             except Exception:
                 pass
+        if hasattr(engine_cls, "get_last_output_files"):
+            for extra_file in engine_cls.get_last_output_files():
+                if extra_file != target_p and extra_file.exists():
+                    try:
+                        extra_file.unlink()
+                    except Exception:
+                        pass
         raise

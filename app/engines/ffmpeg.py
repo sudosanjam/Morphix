@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List
 
 from app.engines.base import EngineCapability
-from app.core.errors import ConversionFailedError, EngineNotFoundError
+from app.core.errors import ConversionFailedError, EngineNotFoundError, run_cancellable_subprocess
+from app.core.engine_limits import (
+    FFMPEG_ALLOWED_AUDIO_CODECS,
+    FFMPEG_ALLOWED_VIDEO_CODECS,
+    SUBPROCESS_TIMEOUT_SECONDS,
+)
 from app.config import config
 
 
@@ -144,7 +149,8 @@ class FFmpegEngine(EngineCapability):
         target_path: Path,
         target_format: str,
         settings: Dict[str, Any],
-        progress_cb=None
+        progress_cb=None,
+        is_cancelled_callback=None,
     ) -> Path:
         """Convert audio file using FFmpeg with advanced audio parameters."""
         exe = cls.get_binary_path()
@@ -219,9 +225,12 @@ class FFmpegEngine(EngineCapability):
         }
 
         requested_codec = settings.get("codec")
-        codec = requested_codec or default_codecs.get(fmt)
-        if codec:
-            cmd.extend(["-c:a", codec])
+        if requested_codec and requested_codec != "auto":
+            if requested_codec not in FFMPEG_ALLOWED_AUDIO_CODECS:
+                raise ConversionFailedError(f"Unsupported audio codec: {requested_codec}")
+            cmd.extend(["-c:a", requested_codec])
+        elif default_codecs.get(fmt):
+            cmd.extend(["-c:a", default_codecs.get(fmt)])
 
         # Bitrate
         bitrate = settings.get("bitrate")
@@ -262,20 +271,12 @@ class FFmpegEngine(EngineCapability):
         if progress_cb:
             progress_cb(50, f"Encoding {fmt.upper()} stream...")
 
-        try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-            if res.returncode != 0:
-                raise ConversionFailedError(
-                    f"FFmpeg conversion exited with code {res.returncode}",
-                    stderr=res.stderr,
-                    exit_code=res.returncode
-                )
-        except subprocess.TimeoutExpired:
-            raise ConversionFailedError("FFmpeg conversion timed out after 300 seconds.")
-        except Exception as e:
-            if isinstance(e, ConversionFailedError):
-                raise
-            raise ConversionFailedError(f"Subprocess execution failed: {str(e)}")
+        run_cancellable_subprocess(
+            cmd,
+            timeout=SUBPROCESS_TIMEOUT_SECONDS,
+            is_cancelled_callback=is_cancelled_callback,
+            error_prefix="FFmpeg conversion",
+        )
 
         if progress_cb:
             progress_cb(100, "Audio conversion finished.")

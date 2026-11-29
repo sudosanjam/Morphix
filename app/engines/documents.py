@@ -10,7 +10,8 @@ import markdown
 from html.parser import HTMLParser
 
 from app.engines.base import EngineCapability
-from app.core.errors import ConversionFailedError, EngineNotFoundError
+from app.core.errors import ConversionFailedError, EngineNotFoundError, run_cancellable_subprocess
+from app.core.engine_limits import MAX_TEXT_READ_BYTES
 from app.config import config
 
 
@@ -52,7 +53,8 @@ class DocumentEngine(EngineCapability):
         target_path: Path,
         target_format: str,
         settings: Dict[str, Any],
-        progress_cb=None
+        progress_cb=None,
+        is_cancelled_callback=None,
     ) -> Path:
         """Convert between Markdown, HTML, and Plain Text."""
         src_ext = source_path.suffix.lower().lstrip(".")
@@ -71,6 +73,8 @@ class DocumentEngine(EngineCapability):
             progress_cb(10, f"Reading document content ({src_ext})...")
 
         try:
+            if source_path.stat().st_size > MAX_TEXT_READ_BYTES:
+                raise ConversionFailedError("Document exceeds maximum allowed size.")
             content = source_path.read_text(encoding="utf-8", errors="replace")
 
             if progress_cb:
@@ -151,7 +155,7 @@ class PandocEngine(EngineCapability):
         if cls._cached_exe and os.path.exists(cls._cached_exe):
             return cls._cached_exe
         custom = config.settings.custom_pandoc_path
-        if custom and os.path.exists(custom):
+        if custom and os.path.isfile(custom) and (os.name == "nt" or os.access(custom, os.X_OK)):
             cls._cached_exe = custom
             return custom
         sys_path = shutil.which("pandoc")
@@ -186,7 +190,8 @@ class PandocEngine(EngineCapability):
         target_path: Path,
         target_format: str,
         settings: Dict[str, Any],
-        progress_cb=None
+        progress_cb=None,
+        is_cancelled_callback=None,
     ) -> Path:
         exe = cls.get_binary_path()
         if not exe:
@@ -194,9 +199,12 @@ class PandocEngine(EngineCapability):
 
         target_path.parent.mkdir(parents=True, exist_ok=True)
         cmd = [exe, str(source_path), "-o", str(target_path)]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if res.returncode != 0:
-            raise ConversionFailedError(f"Pandoc failed with code {res.returncode}", stderr=res.stderr)
+        run_cancellable_subprocess(
+            cmd,
+            timeout=120,
+            is_cancelled_callback=is_cancelled_callback,
+            error_prefix="Pandoc",
+        )
         return target_path
 
 
@@ -213,7 +221,7 @@ class LibreOfficeEngine(EngineCapability):
         if cls._cached_exe and os.path.exists(cls._cached_exe):
             return cls._cached_exe
         custom = config.settings.custom_libreoffice_path
-        if custom and os.path.exists(custom):
+        if custom and os.path.isfile(custom) and (os.name == "nt" or os.access(custom, os.X_OK)):
             cls._cached_exe = custom
             return custom
         for candidate in ["soffice", "libreoffice"]:
@@ -255,7 +263,8 @@ class LibreOfficeEngine(EngineCapability):
         target_path: Path,
         target_format: str,
         settings: Dict[str, Any],
-        progress_cb=None
+        progress_cb=None,
+        is_cancelled_callback=None,
     ) -> Path:
         exe = cls.get_binary_path()
         if not exe:
@@ -267,7 +276,10 @@ class LibreOfficeEngine(EngineCapability):
             exe, "--headless", "--convert-to", target_format.lower(),
             "--outdir", str(out_dir), str(source_path)
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-        if res.returncode != 0:
-            raise ConversionFailedError(f"LibreOffice conversion failed: {res.returncode}", stderr=res.stderr)
+        run_cancellable_subprocess(
+            cmd,
+            timeout=180,
+            is_cancelled_callback=is_cancelled_callback,
+            error_prefix="LibreOffice conversion",
+        )
         return target_path

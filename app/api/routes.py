@@ -14,6 +14,8 @@ from app.core.registry import registry
 from app.core.detector import detect_file_format, canonical_format
 from app.core.metadata import inspect_file
 from app.core.jobs import jobs, JobState
+from app.core.file_registry import file_registry
+from app.core.errors import SecurityError
 from app.services.history import history
 from app.services.presets import presets
 from app.services.diagnostics import run_diagnostics
@@ -65,53 +67,94 @@ def get_targets_for_format(source_format: str):
     return {"source_format": source_format, "targets": targets}
 
 
+def _allowed_roots() -> List[Path]:
+    roots = [config.temp_dir, config.data_dir]
+    if config.settings.default_output_dir:
+        roots.append(Path(config.settings.default_output_dir))
+    return roots
+
+
+def _resolve_registered_file(file_id: str) -> Path:
+    try:
+        resolved = file_registry.resolve(file_id)
+        return file_registry.canonical_and_check(resolved, _allowed_roots())
+    except SecurityError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
 @router.post("/inspect")
-def inspect_file_endpoint(path: str = Form(...)):
-    """Inspect local file metadata."""
-    file_p = Path(path).resolve()
+def inspect_file_endpoint(file_id: str = Form(...)):
+    """Inspect uploaded file metadata by file_id."""
+    file_p = _resolve_registered_file(file_id)
     if not file_p.exists():
-        raise HTTPException(status_code=404, detail=f"File not found: {path}")
+        raise HTTPException(status_code=404, detail="File not found")
     try:
         data = inspect_file(file_p)
-        # Also include available target formats
+        data.pop("path", None)
+        data["file_id"] = file_id
         data["available_targets"] = registry.get_available_targets(data["format"])
         return data
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+async def _stream_upload_to_disk(file: UploadFile, dest: Path, max_bytes: int) -> int:
+    """Stream an UploadFile to disk while enforcing a strict byte limit."""
+    written = 0
+    try:
+        with open(dest, "wb") as f:
+            while chunk := await file.read(1024 * 1024):
+                written += len(chunk)
+                if written > max_bytes:
+                    raise HTTPException(status_code=413, detail="Uploaded file exceeds maximum allowed size")
+                f.write(chunk)
+    except Exception:
+        if dest.exists():
+            try:
+                dest.unlink()
+            except Exception:
+                pass
+        raise
+    return written
+
+
 @router.post("/upload")
 async def upload_file_endpoint(file: UploadFile = File(...)):
     """Upload a file to the local temp directory for processing."""
-    # Clean filename
-    safe_name = Path(file.filename or "upload.bin").name
+    import uuid
+    from app.core.engine_limits import MAX_FILE_SIZE_BYTES
+
+    display_name = Path(file.filename or "upload.bin").name
+    suffix = Path(display_name).suffix
     temp_dir = config.temp_dir / "uploads"
     temp_dir.mkdir(parents=True, exist_ok=True)
-    temp_file = temp_dir / safe_name
+    temp_file = temp_dir / f"{uuid.uuid4().hex}{suffix}"
 
-    # Handle collisions
-    if temp_file.exists():
-        import uuid
-        temp_file = temp_dir / f"{temp_file.stem}_{uuid.uuid4().hex[:6]}{temp_file.suffix}"
+    await _stream_upload_to_disk(file, temp_file, MAX_FILE_SIZE_BYTES)
 
-    with open(temp_file, "wb") as f:
-        while chunk := await file.read(1024 * 1024):
-            f.write(chunk)
+    detection = detect_file_format(temp_file)
+    if detection.format_id == "unknown" or not registry.get_available_targets(detection.format_id):
+        temp_file.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Unsupported or unrecognized file format")
+
+    file_id = file_registry.register(temp_file, display_name)
 
     try:
         meta = inspect_file(temp_file)
+        meta.pop("path", None)
+        meta["file_id"] = file_id
         meta["available_targets"] = registry.get_available_targets(meta["format"])
         return {
             "uploaded": True,
-            "path": str(temp_file),
-            "filename": temp_file.name,
+            "file_id": file_id,
+            "filename": display_name,
             "metadata": meta
         }
     except Exception as e:
         return {
             "uploaded": True,
-            "path": str(temp_file),
-            "filename": temp_file.name,
+            "file_id": file_id,
+            "filename": display_name,
             "metadata": {"format": "unknown", "error": str(e), "available_targets": []}
         }
 
@@ -119,14 +162,16 @@ async def upload_file_endpoint(file: UploadFile = File(...)):
 @router.post("/convert")
 def submit_convert_job(req: ConvertRequest):
     """Queue a single conversion job."""
-    src = Path(req.source_path).resolve()
+    src = _resolve_registered_file(req.source_file_id)
     if not src.exists():
-        raise HTTPException(status_code=404, detail=f"Source file not found: {src}")
+        raise HTTPException(status_code=404, detail="Source file not found")
+
+    output_dest = _resolve_registered_file(req.output_dir_id) if req.output_dir_id else None
 
     job = jobs.submit_job(
         source_path=src,
         target_format=req.target_format,
-        output_destination=req.output_destination,
+        output_destination=output_dest,
         settings=req.settings,
         overwrite_policy=req.overwrite_policy
     )
@@ -138,12 +183,13 @@ def submit_batch_convert_jobs(req: BatchConvertRequest):
     """Queue multiple conversion jobs."""
     submitted = []
     for item in req.items:
-        src = Path(item.source_path).resolve()
+        src = _resolve_registered_file(item.source_file_id)
         if src.exists():
+            output_dest = _resolve_registered_file(item.output_dir_id) if item.output_dir_id else None
             job = jobs.submit_job(
                 source_path=src,
                 target_format=item.target_format,
-                output_destination=item.output_destination,
+                output_destination=output_dest,
                 settings=item.settings,
                 overwrite_policy=item.overwrite_policy
             )
@@ -154,16 +200,20 @@ def submit_batch_convert_jobs(req: BatchConvertRequest):
 @router.post("/pdf/from-images")
 def convert_images_to_pdf_endpoint(req: ImagesToPdfRequest):
     """Combine multiple image files into a single PDF document."""
-    paths = [Path(p).resolve() for p in req.image_paths]
-    if not paths:
-        raise HTTPException(status_code=400, detail="No image paths provided.")
-    for p in paths:
+    if not req.image_file_ids:
+        raise HTTPException(status_code=400, detail="No image file IDs provided.")
+    paths = []
+    for fid in req.image_file_ids:
+        p = _resolve_registered_file(fid)
         if not p.exists():
-            raise HTTPException(status_code=404, detail=f"Image file not found: {p}")
+            raise HTTPException(status_code=404, detail="Image file not found")
+        paths.append(p)
+
+    output_dest = _resolve_registered_file(req.output_dir_id) if req.output_dir_id else None
 
     job = jobs.submit_multi_image_pdf_job(
         image_paths=paths,
-        output_destination=req.output_destination,
+        output_destination=output_dest,
         settings=req.settings,
         title=req.title or "combined_images"
     )
@@ -178,20 +228,37 @@ async def upload_and_convert_images_to_pdf_endpoint(
     title: str = Form("combined_images")
 ):
     """Directly upload multiple image files and merge them into a single PDF."""
+    import uuid
+    from app.core.engine_limits import (
+        MAX_FILE_SIZE_BYTES,
+        MAX_UPLOAD_AGGREGATE_BYTES,
+        MAX_FILES_PER_REQUEST,
+    )
+
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
+    if len(files) > MAX_FILES_PER_REQUEST:
+        raise HTTPException(status_code=413, detail=f"Too many files (max {MAX_FILES_PER_REQUEST}).")
 
     temp_dir = config.temp_dir / "uploads"
     temp_dir.mkdir(parents=True, exist_ok=True)
-    saved_paths = []
-    import uuid
-    for file in files:
-        safe_name = f"{uuid.uuid4().hex[:8]}_{Path(file.filename or 'image.png').name}"
-        target = temp_dir / safe_name
-        with open(target, "wb") as f:
-            while chunk := await file.read(1024 * 1024):
-                f.write(chunk)
-        saved_paths.append(target)
+    saved_paths: List[Path] = []
+    aggregate_bytes = 0
+
+    try:
+        for file in files:
+            suffix = Path(file.filename or "image.png").suffix
+            target = temp_dir / f"{uuid.uuid4().hex}{suffix}"
+            written = await _stream_upload_to_disk(file, target, MAX_FILE_SIZE_BYTES)
+            aggregate_bytes += written
+            if aggregate_bytes > MAX_UPLOAD_AGGREGATE_BYTES:
+                target.unlink(missing_ok=True)
+                raise HTTPException(status_code=413, detail="Total upload size exceeds aggregate limit")
+            saved_paths.append(target)
+    except Exception:
+        for p in saved_paths:
+            p.unlink(missing_ok=True)
+        raise
 
     job = jobs.submit_multi_image_pdf_job(
         image_paths=saved_paths,
@@ -263,7 +330,6 @@ def get_job_files_endpoint(job_id: str):
             file_items.append({
                 "index": idx + 1,
                 "filename": p.name,
-                "path": str(p),
                 "size_bytes": p.stat().st_size,
                 "download_url": f"/api/jobs/{job_id}/download/{idx + 1}",
                 "preview_url": f"/api/jobs/{job_id}/preview/{idx + 1}"
@@ -340,7 +406,7 @@ def preview_specific_job_file(job_id: str, file_index: int):
 
 @router.get("/preview/render")
 def render_preview_endpoint(
-    path: str = Query(...),
+    file_id: str = Query(...),
     page: int = Query(1),
     dark_mode: Optional[str] = Query(None),
     contrast: float = Query(1.05),
@@ -351,7 +417,7 @@ def render_preview_endpoint(
     Renders an on-the-fly preview of an uploaded document (PDF) or image,
     optionally applying real-time Dark Mode / Reader Mode color palette transformations.
     """
-    p = Path(path).resolve()
+    p = _resolve_registered_file(file_id)
     if not p.exists() or not p.is_file():
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -449,9 +515,9 @@ def render_preview_endpoint(
 
 
 @router.get("/preview/info")
-def get_preview_info_endpoint(path: str = Query(...)):
+def get_preview_info_endpoint(file_id: str = Query(...)):
     """Retrieve preview capabilities and page count for a file."""
-    p = Path(path).resolve()
+    p = _resolve_registered_file(file_id)
     if not p.exists() or not p.is_file():
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -466,7 +532,7 @@ def get_preview_info_endpoint(path: str = Query(...)):
             pass
 
     return {
-        "path": str(p),
+        "file_id": file_id,
         "filename": p.name,
         "format": fmt,
         "total_pages": total_pages,
@@ -476,9 +542,12 @@ def get_preview_info_endpoint(path: str = Query(...)):
 
 
 @router.post("/open-folder")
-def open_folder_endpoint(path: str = Form(...)):
-    """Open folder in Windows Explorer or Linux file manager."""
-    p = Path(path).resolve()
+def open_folder_endpoint(job_id: str = Form(...)):
+    """Open output folder for a completed job in Windows Explorer or Linux file manager."""
+    job = jobs.get_job(job_id)
+    if not job or not job.target_path:
+        raise HTTPException(status_code=404, detail="Job or output not found")
+    p = Path(job.target_path).resolve()
     target_dir = p.parent if p.is_file() else p
     if not target_dir.exists():
         raise HTTPException(status_code=404, detail="Directory not found")
@@ -491,9 +560,9 @@ def open_folder_endpoint(path: str = Form(...)):
                 os.startfile(str(target_dir))
         else:
             subprocess.Popen(["xdg-open", str(target_dir)])
-        return {"opened": True, "path": str(target_dir)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to open directory: {str(e)}")
+        return {"opened": True}
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to open directory")
 
 
 @router.get("/history")
