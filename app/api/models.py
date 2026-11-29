@@ -5,9 +5,9 @@ from pydantic import BaseModel, Field
 
 
 class ConvertRequest(BaseModel):
-    source_path: str
+    source_file_id: str = Field(..., pattern=r"^[a-fA-F0-9]{32}$")
     target_format: str
-    output_destination: Optional[str] = None
+    output_dir_id: Optional[str] = Field(default=None, pattern=r"^[a-fA-F0-9]{32}$")
     settings: Dict[str, Any] = Field(default_factory=dict)
     overwrite_policy: Optional[str] = "rename"
 
@@ -17,8 +17,8 @@ class BatchConvertRequest(BaseModel):
 
 
 class ImagesToPdfRequest(BaseModel):
-    image_paths: List[str]
-    output_destination: Optional[str] = None
+    image_file_ids: List[str]
+    output_dir_id: Optional[str] = Field(default=None, pattern=r"^[a-fA-F0-9]{32}$")
     settings: Dict[str, Any] = Field(default_factory=dict)
     title: Optional[str] = "combined_images"
 

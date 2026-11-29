@@ -4,9 +4,10 @@ import io
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.main import app
+from app.main import app, MORPHIX_CSRF_TOKEN
 
 client = TestClient(app)
+client.headers.update({"X-Morphix-Token": MORPHIX_CSRF_TOKEN})
 
 
 def test_api_health():
@@ -49,13 +50,13 @@ def test_api_upload_and_convert():
     assert upload_res.status_code == 200
     upload_data = upload_res.json()
     assert upload_data["uploaded"] is True
-    uploaded_path = upload_data["path"]
+    uploaded_path = upload_data["file_id"]
 
     # 3. Convert
     convert_res = client.post(
         "/api/convert",
         json={
-            "source_path": uploaded_path,
+            "source_file_id": uploaded_path,
             "target_format": "webp",
             "settings": {"quality": 80}
         }
@@ -91,13 +92,13 @@ def test_api_job_files_endpoint():
         "/api/upload",
         files={"file": ("test_file_listing.png", buf, "image/png")}
     )
-    uploaded_path = upload_res.json()["path"]
+    uploaded_path = upload_res.json()["file_id"]
 
     # 3. Convert
     convert_res = client.post(
         "/api/convert",
         json={
-            "source_path": uploaded_path,
+            "source_file_id": uploaded_path,
             "target_format": "jpg",
             "settings": {"quality": 90}
         }
@@ -157,12 +158,12 @@ def test_api_image_to_pdf_and_assets():
         files={"file": ("page.png", buf, "image/png")}
     )
     assert upload_res.status_code == 200
-    uploaded_path = upload_res.json()["path"]
+    uploaded_path = upload_res.json()["file_id"]
 
     convert_res = client.post(
         "/api/convert",
         json={
-            "source_path": uploaded_path,
+            "source_file_id": uploaded_path,
             "target_format": "pdf",
             "settings": {"dpi": 150}
         }
@@ -198,7 +199,7 @@ def test_api_multi_image_to_pdf():
     merge_res = client.post(
         "/api/pdf/from-images",
         json={
-            "image_paths": [up1["path"], up2["path"]],
+            "image_file_ids": [up1["file_id"], up2["file_id"]],
             "title": "api_test_combined",
             "settings": {"dpi": 100}
         }

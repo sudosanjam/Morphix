@@ -5,7 +5,8 @@ from pathlib import Path
 from PIL import Image
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import app, MORPHIX_CSRF_TOKEN
+from app.core.file_registry import file_registry
 
 client = TestClient(app)
 
@@ -32,8 +33,15 @@ def test_preview_render_and_info_for_pdf():
         page2 = Image.new("RGB", (300, 300), (240, 240, 240))
         page1.save(pdf_file, save_all=True, append_images=[page2])
 
-        # 1. Preview info
-        info_res = client.get(f"/api/preview/info?path={pdf_file}")
+        # 1. Preview info (register temp file via upload or registry)
+        fid = file_registry.register(pdf_file, pdf_file.name)
+        from app.config import config
+        # Copy into temp_dir so it is under allowed_roots
+        import shutil
+        dest = config.temp_dir / pdf_file.name
+        shutil.copy2(pdf_file, dest)
+        fid = file_registry.register(dest, pdf_file.name)
+        info_res = client.get(f"/api/preview/info?file_id={fid}")
         assert info_res.status_code == 200
         data = info_res.json()
         assert data["format"] == "pdf"
@@ -41,14 +49,14 @@ def test_preview_render_and_info_for_pdf():
         assert data["supports_dark_mode"] is True
 
         # 2. Render page 1 (Original)
-        render_res = client.get(f"/api/preview/render?path={pdf_file}&page=1")
+        render_res = client.get(f"/api/preview/render?file_id={fid}&page=1")
         assert render_res.status_code == 200
         assert render_res.headers.get("content-type") == "image/jpeg"
         assert render_res.headers.get("x-total-pages") == "2"
         assert render_res.headers.get("x-current-page") == "1"
 
         # 3. Render page 1 with Dark Mode (Charcoal)
-        dark_res = client.get(f"/api/preview/render?path={pdf_file}&page=1&dark_mode=dark")
+        dark_res = client.get(f"/api/preview/render?file_id={fid}&page=1&dark_mode=dark")
         assert dark_res.status_code == 200
         assert dark_res.headers.get("content-type") == "image/jpeg"
         # Verify rendered dark image has dark pixels
