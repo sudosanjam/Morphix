@@ -8,6 +8,14 @@
 > 100% offline local processing · Zero network telemetry · Dark Blue Abyss Web GUI & CLI · Windows 10/11 & Linux
 
 ---
+## Screenshots
+
+<p align="center">
+  <img src="assets/morphix-preview.jpg" alt="Morphix Studio Interface" width="100%" />
+</p>
+
+---
+
 
 ## 1. Overview
 
